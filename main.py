@@ -43,6 +43,15 @@ async def start_payment(pid):
     db.update(pid, status="awaiting_payment", order_id=d["id"], approve_url=approve)
     db.log(pid, "paypal_order_created", d["id"])
 
+def verdict_message(verdict, reasons, total):
+    """Fixed, policy-accurate wording so the chat reply never contradicts the decision."""
+    why = "; ".join(reasons) if reasons else "no reason recorded"
+    if verdict == "deny":
+        return f"Denied by policy: {why}. Nothing was ordered."
+    if verdict == "needs_approval":
+        return f"Not ordered yet. ${total:.2f} needs human approval: {why}."
+    return f"Approved by policy ({why}). ${total:.2f} is awaiting payment at PayPal."
+
 class Chat(BaseModel):
     message: str
 
@@ -68,6 +77,7 @@ async def chat(body: Chat):
               agent_message=res["message"])
     db.log(pid, "agent_cart", f"{len(cart)} item(s), total ${total:.2f}")
     db.log(pid, "policy_" + d.verdict, "; ".join(d.reasons))
+    db.update(pid, agent_message=verdict_message(d.verdict, d.reasons, total))
     if d.verdict == "deny":
         db.update(pid, status="denied")
     elif d.verdict == "needs_approval":
